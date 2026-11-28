@@ -472,8 +472,7 @@ internal class HomeView(private val act: MainActivity) {
 
     /** Capa em pé, com o nome embaixo: Favoritos e Top 10 (com o número grande). */
     private fun poster(img: String?, title: String, sub: String, tag: String?, rank: Int?, onClick: () -> Unit): View {
-        // 6 capas ocupam a mesma largura que 4 cartões de "Continuar assistindo".
-        val w = POSTER_W; val h = (POSTER_W * 1.43f).toInt()
+        val w = POSTER_W; val h = (POSTER_W * 1.42f).toInt()
         val box = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(w, -2).apply { marginEnd = ui.dp(18) }
@@ -498,10 +497,13 @@ internal class HomeView(private val act: MainActivity) {
     }
 
     /** Dia da semana com uma colagem das capas dos animes do dia. */
-    private val POSTER_W = (ui.dp(232) * 4 + ui.dp(18) * 3 - ui.dp(18) * 5) / 6
+    /** Mesma capa da grade de Semana/Temporadas: 6 por linha na TV (3 no celular). */
+    private val POSTER_W = ui.dp((act.resources.configuration.screenWidthDp - 96) / (if (Device.isTv(act)) 6f else 3f) - 18f)
 
     private fun dayTile(name: String, date: String, info: String, covers: List<String>, today: Boolean, onClick: () -> Unit): View {
-        val w = POSTER_W; val h = (POSTER_W * 1.7f).toInt()
+        // Os 7 dias cabem na largura das 6 capas de cima.
+        val cols = if (Device.isTv(act)) 6 else 3
+        val w = (cols * POSTER_W - ui.dp(18)) / 7; val h = (w * 1.7f).toInt()
         val card = cardBase(w, h, 14f, onClick)
         card.background = ui.round(14f, if (today) 0xFF2A2F52.toInt() else 0xFF1A2140.toInt())
         // Colagem das capas na metade de cima; o nome do dia fica livre embaixo.
