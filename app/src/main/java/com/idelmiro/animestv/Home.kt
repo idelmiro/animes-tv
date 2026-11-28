@@ -152,13 +152,13 @@ internal class HomeView(private val act: MainActivity) {
             setPadding(ui.dp(48), ui.dp(14), ui.dp(48), ui.dp(18))
             clipChildren = false; clipToPadding = false
         }
+        val hs = HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false; clipToPadding = false
+        }
         init {
             section.addView(titleView)
-            val hs = HorizontalScrollView(act).apply {
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                clipChildren = false; clipToPadding = false
-            }
             hs.addView(items)
             section.addView(hs)
         }
@@ -226,21 +226,34 @@ internal class HomeView(private val act: MainActivity) {
 
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(top) }
 
-    /**
-     * O item em foco é o primeiro da sua linha (ou o botão principal do destaque)? Aí ◀ abre
-     * o menu, em vez de pular para outra linha.
-     */
-    fun isRowStart(v: View): Boolean {
-        if (v === btnPlay || v === pill) return true
-        val rows = listOf(rowContinue, rowFav, rowWeek, rowTop, rowNext, rowPast).map { it.items }
+    /** Linha e posição do item em foco (null se não estiver numa linha). */
+    private fun locate(v: View): Pair<Row, Int>? {
+        val rows = listOf(rowContinue, rowFav, rowWeek, rowTop, rowNext, rowPast)
         var child: View = v
         var p = v.parent
         while (p is ViewGroup) {
-            if (rows.any { it === p }) return p.indexOfChild(child) == 0
+            val row = rows.firstOrNull { it.items === p }
+            if (row != null) return row to p.indexOfChild(child)
             child = p
             p = p.parent
         }
-        return false
+        return null
+    }
+
+    /**
+     * ◀ na tela inicial: no primeiro item da linha (ou no botão do destaque) abre o menu; nos
+     * outros, vai para o item anterior da MESMA linha, mantendo a margem da esquerda (sem
+     * pular para outra linha nem deixar a capa grudada na borda). Devolve true se tratou.
+     */
+    fun handleLeft(v: View): Boolean {
+        if (v === btnPlay || v === pill) { act.openMenu(); return true }
+        val (row, idx) = locate(v) ?: return false
+        if (idx <= 0) { act.openMenu(); return true }
+        val target = row.items.getChildAt(idx - 1) ?: return false
+        val focusable = if (target.isFocusable) target else (target as? ViewGroup)?.getChildAt(0)
+        focusable?.requestFocus()
+        row.hs.post { row.hs.smoothScrollTo(maxOf(0, target.left - row.items.paddingLeft), 0) }
+        return true
     }
 
     /** Primeiro foco da tela. */
