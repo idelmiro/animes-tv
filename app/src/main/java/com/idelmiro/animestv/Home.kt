@@ -226,6 +226,23 @@ internal class HomeView(private val act: MainActivity) {
 
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(top) }
 
+    /**
+     * O item em foco é o primeiro da sua linha (ou o botão principal do destaque)? Aí ◀ abre
+     * o menu, em vez de pular para outra linha.
+     */
+    fun isRowStart(v: View): Boolean {
+        if (v === btnPlay || v === pill) return true
+        val rows = listOf(rowContinue, rowFav, rowWeek, rowTop, rowNext, rowPast).map { it.items }
+        var child: View = v
+        var p = v.parent
+        while (p is ViewGroup) {
+            if (rows.any { it === p }) return p.indexOfChild(child) == 0
+            child = p
+            p = p.parent
+        }
+        return false
+    }
+
     /** Primeiro foco da tela. */
     fun focusStart() { btnPlay.requestFocus() }
 
@@ -406,7 +423,7 @@ internal class HomeView(private val act: MainActivity) {
                     else -> "estreia em breve"
                 }
                 landscape(s.anime.banner ?: s.anime.cover, s.anime.title, quando, null, null,
-                    if (s.anime.trailer != null) "▶ Trailer" else null) { act.openShow(s) }
+                    if (s.anime.trailer != null) "▶ Trailer" else null, wide = true) { act.openShow(s) }
             })
         }
     }
@@ -448,8 +465,11 @@ internal class HomeView(private val act: MainActivity) {
     }
 
     /** Cartão deitado: Continuar assistindo e Próxima temporada. */
-    private fun landscape(img: String?, title: String, line1: String, line2: String?, progress: Int?, tag: String?, onClick: () -> Unit): View {
-        val w = ui.dp(232); val h = ui.dp(130)
+    private fun landscape(img: String?, title: String, line1: String, line2: String?, progress: Int?, tag: String?,
+                          wide: Boolean = false, onClick: () -> Unit): View {
+        // wide: Próxima temporada, 4 cartões na largura das 6 capas (mais destaque).
+        val w = if (wide) (6 * POSTER_W + 2 * ui.dp(18)) / 4 else ui.dp(232)
+        val h = if (wide) w * 9 / 16 else ui.dp(130)
         val card = cardBase(w, h, 12f, onClick)
         card.addView(image(img), FrameLayout.LayoutParams(-1, -1))
         card.addView(shade(), FrameLayout.LayoutParams(-1, (h * 0.75f).toInt(), Gravity.BOTTOM))
