@@ -571,12 +571,12 @@ class MainActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (down && !sideMenu.isOpen && screen != Screen.SEARCH) {
-                // ◀ na borda esquerda abre o menu (como na Apple TV).
+                // ◀ não abre o menu (só o ☰ e a tecla Menu); na borda esquerda ele fica parado,
+                // em vez de pular para outra linha.
                 val f = currentFocus
                 if (f != null && screen == Screen.HOME) {
                     if (home.handleLeft(f)) return true
-                } else if (f != null && (f.focusSearch(View.FOCUS_LEFT) == null || isRowStart(f))) {
-                    openMenu()
+                } else if (f != null && isRowStart(f)) {
                     return true
                 }
             }

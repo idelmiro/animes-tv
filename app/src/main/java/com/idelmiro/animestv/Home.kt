@@ -241,14 +241,14 @@ internal class HomeView(private val act: MainActivity) {
     }
 
     /**
-     * ◀ na tela inicial: no primeiro item da linha (ou no botão do destaque) abre o menu; nos
+     * ◀ na tela inicial: no primeiro item da linha (ou no botão do destaque) fica parado; nos
      * outros, vai para o item anterior da MESMA linha, mantendo a margem da esquerda (sem
      * pular para outra linha nem deixar a capa grudada na borda). Devolve true se tratou.
      */
     fun handleLeft(v: View): Boolean {
-        if (v === btnPlay || v === pill) { act.openMenu(); return true }
+        if (v === btnPlay || v === pill) return true
         val (row, idx) = locate(v) ?: return false
-        if (idx <= 0) { act.openMenu(); return true }
+        if (idx <= 0) return true
         val target = row.items.getChildAt(idx - 1) ?: return false
         val focusable = if (target.isFocusable) target else (target as? ViewGroup)?.getChildAt(0)
         focusable?.requestFocus()
