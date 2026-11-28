@@ -150,13 +150,15 @@ class TvDialog(private val act: Activity) {
         row.text = (if (on) "●  " else "○  ") + base
     }
 
-    private fun pill(label: CharSequence, primary: Boolean) = Button(act).apply {
+    // Texto simples em vez de Button: o tema de janela da TV põe um véu branco por cima dos
+    // botões em foco, e o texto escuro ficava apagado.
+    private fun pill(label: CharSequence, primary: Boolean) = TextView(act).apply {
         text = label
-        isAllCaps = false
         textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
-        stateListAnimator = null
-        minWidth = 0; minHeight = 0; minimumWidth = 0; minimumHeight = 0
+        gravity = Gravity.CENTER
+        isFocusable = true; isClickable = true
+        foreground = null
         setPadding(dp(20), 0, dp(20), 0)
         val h = dp(44)
         background = StateListDrawable().apply {
