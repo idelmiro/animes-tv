@@ -498,6 +498,23 @@ class MainActivity : Activity() {
         sideMenu.show(screen)
     }
 
+    /** Primeiro item de uma linha (◀ nele abre o menu em vez de pular para outra linha). */
+    private fun isRowStart(f: View): Boolean = when (screen) {
+        Screen.HOME -> home.isRowStart(f)
+        Screen.WEEK, Screen.SEASONS -> {
+            val grid = findViewById<RecyclerView>(R.id.grid)
+            when {
+                f.parent === grid -> {
+                    val span = (grid.layoutManager as? GridLayoutManager)?.spanCount ?: 1
+                    grid.getChildAdapterPosition(f) % span == 0
+                }
+                f.parent === daysRow -> daysRow.indexOfChild(f) == 0
+                else -> false
+            }
+        }
+        Screen.SEARCH -> false
+    }
+
     /** Menu aberto: as telas de trás não recebem o foco. */
     internal fun blockBackground(block: Boolean) {
         val mode = if (block) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -556,7 +573,7 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (down && !sideMenu.isOpen && screen != Screen.SEARCH) {
                 // ◀ na borda esquerda abre o menu (como na Apple TV).
                 val f = currentFocus
-                if (f != null && f.focusSearch(View.FOCUS_LEFT) == null) {
+                if (f != null && (f.focusSearch(View.FOCUS_LEFT) == null || isRowStart(f))) {
                     openMenu()
                     return true
                 }
