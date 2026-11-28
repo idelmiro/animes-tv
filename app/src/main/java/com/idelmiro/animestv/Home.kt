@@ -366,9 +366,14 @@ internal class HomeView(private val act: MainActivity) {
         })
     }
 
+    /** Favoritos com episódio na programação de hoje: anime → (ordem do horário, episódio). */
+    private var today: Map<Int, Pair<Int, Int>> = emptyMap()
+
     private fun buildFavorites(favs: Set<Int>) {
         val now = System.currentTimeMillis() / 1000
-        val list = favs.mapNotNull { shows[it] }.sortedWith(compareBy<AniList.Show> { if (it.status == "RELEASING") 0 else 1 }
+        // Primeiro os que têm episódio hoje (pelo horário), depois os em exibição.
+        val list = favs.mapNotNull { shows[it] }.sortedWith(compareBy<AniList.Show> { today[it.anime.id]?.first ?: Int.MAX_VALUE }
+            .thenBy { if (it.status == "RELEASING") 0 else 1 }
             .thenBy { if (it.nextAiringAt > 0) it.nextAiringAt else Long.MAX_VALUE })
         rowFav.set(list.map { s ->
             val sub = when {
@@ -378,7 +383,8 @@ internal class HomeView(private val act: MainActivity) {
                 else -> s.season ?: ""
             }
             val novo = s.status == "RELEASING" && s.aired > 0 && s.nextAiringAt > 0 && now - (s.nextAiringAt - 7 * 86400) < 3 * 86400
-            poster(s.anime.cover, s.anime.title, sub, if (novo) "Novo ep." else null, null) { act.openShow(s) }
+            val tag = today[s.anime.id]?.let { "Hoje · Ep. ${it.second}" } ?: if (novo) "Novo ep." else null
+            poster(s.anime.cover, s.anime.title, sub, tag, null) { act.openShow(s) }
         })
     }
 
@@ -400,6 +406,11 @@ internal class HomeView(private val act: MainActivity) {
         val favs = act.prefs.favorites
         val list = all.filter { !act.prefs.onlyCrunchyroll || it.anime.crunchyrollUrl != null }
         val today = LocalDate.now()
+        // Os favoritos de hoje vão para o começo da linha "Meus favoritos".
+        this.today = list.filter { it.anime.id in favs && act.dayOf(it) == today }
+            .sortedBy { it.releaseMillis(act.prefs.offsetMinutes) }
+            .mapIndexed { i, a -> a.anime.id to (i to a.episode) }.toMap()
+        buildFavorites(favs)
         val names = arrayOf("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
         rowWeek.titleView.text = "Esta semana   ·   ${monday.dayOfMonth}/${monday.monthValue} – ${monday.plusDays(6).dayOfMonth}/${monday.plusDays(6).monthValue}"
         rowWeek.set((0 until 7).map { i ->
