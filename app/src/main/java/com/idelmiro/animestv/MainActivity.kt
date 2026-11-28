@@ -500,7 +500,7 @@ class MainActivity : Activity() {
 
     /** Primeiro item de uma linha (◀ nele abre o menu em vez de pular para outra linha). */
     private fun isRowStart(f: View): Boolean = when (screen) {
-        Screen.HOME -> home.isRowStart(f)
+        Screen.HOME -> false
         Screen.WEEK, Screen.SEASONS -> {
             val grid = findViewById<RecyclerView>(R.id.grid)
             when {
@@ -573,7 +573,9 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (down && !sideMenu.isOpen && screen != Screen.SEARCH) {
                 // ◀ na borda esquerda abre o menu (como na Apple TV).
                 val f = currentFocus
-                if (f != null && (f.focusSearch(View.FOCUS_LEFT) == null || isRowStart(f))) {
+                if (f != null && screen == Screen.HOME) {
+                    if (home.handleLeft(f)) return true
+                } else if (f != null && (f.focusSearch(View.FOCUS_LEFT) == null || isRowStart(f))) {
                     openMenu()
                     return true
                 }
