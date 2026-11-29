@@ -269,6 +269,89 @@ object Nyaa {
         return found.values.sortedWith(compareBy<Result> { it.secondary }.thenBy { it.batch }.thenByDescending { it.seeders })
     }
 
+    // ---------- busca livre (página de busca): todos os lançamentos do anime ----------
+
+    private val PACK = Regex("""batch|complete|completo|pack|\bBD\b|blu-?ray|(?<![\dA-Za-z])0*\d{1,3}\s*[-~]\s*0*\d{1,3}(?![\dpP])""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Todos os lançamentos do anime no Nyaa, sem filtrar por episódio: episódios, pacotes,
+     * OVAs, especiais. Categoria não-inglês (1_3) e, da categoria em inglês, só os com várias
+     * legendas. O idioma vem do título ([Result.note]); [Result.via] = "título" quando
+     * confirmado. Mais seeds primeiro.
+     */
+    fun browse(names: List<String>, progress: (String) -> Unit = {}): List<Result> {
+        val qs = queries(names).take(2)
+        if (qs.isEmpty()) throw Exception("o anime não tem um nome em letras latinas para buscar")
+        val found = LinkedHashMap<String, Result>()
+        var lastError: Exception? = null
+        fun add(it: Item, multiOnly: Boolean) {
+            if (it.infoHash in found) return
+            val f = Lang.PTBR.classify(it.title, false)
+            val multi = MULTI.containsMatchIn(it.title)
+            if (multiOnly && f == null && !multi) return
+            val note = when {
+                f == FOUND_MAIN -> "PT-BR"
+                f == FOUND_EU -> "português de Portugal"
+                f == FOUND_UNKNOWN -> "português (não diz qual)"
+                multi -> "várias legendas (confira)"
+                else -> "idioma não informado"
+            }
+            found[it.infoHash] = Result(it.title, it.seeders, it.size, it.infoHash, it.pageUrl,
+                if (f != null) "título" else "", PACK.containsMatchIn(it.title.replace(TAGS, " ")), f?.secondary == true, note)
+        }
+        for ((i, q) in qs.withIndex()) {
+            try {
+                progress("Buscando \"${q.text}\" no Nyaa (${i + 1} de ${qs.size})…")
+                rss("${q.text} $PTBR_QUERY", "1_3").forEach { add(it, false) }
+                Thread.sleep(PAUSE_MS)
+                rss(q.text, "1_3").forEach { add(it, false) }
+                Thread.sleep(PAUSE_MS)
+                progress("Buscando lançamentos com várias legendas de \"${q.text}\"…")
+                rss(q.text, "1_2").forEach { add(it, true) }
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+            }
+            Thread.sleep(PAUSE_MS)
+        }
+        if (found.isEmpty() && lastError != null) throw lastError
+        return found.values.sortedByDescending { it.seeders }.take(50)
+    }
+
+    /** Um arquivo dentro do lançamento (como a página do Nyaa lista). */
+    data class TorrentFile(val name: String, val size: String)
+
+    /** O que a página do lançamento diz: idioma (null = não achou) e os arquivos de vídeo. */
+    data class PageInfo(val language: String?, val secondary: Boolean, val files: List<TorrentFile>)
+
+    private val VIDEO = Regex("""\.(mkv|mp4|avi|m4v|webm|ts)$""", RegexOption.IGNORE_CASE)
+
+    fun pageInfo(url: String): PageInfo {
+        if (!url.startsWith(BASE)) return PageInfo(null, false, emptyList())
+        val html = get(url)
+        fun grab(r: Regex) = r.find(html)?.groupValues?.get(1)?.let { unescape(it.replace(Regex("<[^>]+>"), " ")) } ?: ""
+        val desc = grab(Regex("""id="torrent-description"[^>]*>(.*?)</div>""", RegexOption.DOT_MATCHES_ALL))
+        val list = Regex("""class="torrent-file-list[^"]*"[^>]*>(.*?)</div>""", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1) ?: ""
+        val files = Regex("""fa-file[^>]*></i>\s*(.*?)\s*<span class="file-size">\(([^)]*)\)</span>""", RegexOption.DOT_MATCHES_ALL)
+            .findAll(list).map { TorrentFile(unescape(it.groupValues[1].replace(Regex("<[^>]+>"), "")).trim(), it.groupValues[2]) }
+            .filter { VIDEO.containsMatchIn(it.name) }.toList()
+        val f = Lang.PTBR.classify(desc, true) ?: Lang.PTBR.classify(files.joinToString(" ") { it.name }, true)
+        val lang = when (f) {
+            FOUND_MAIN -> "PT-BR confirmada"
+            FOUND_EU -> "português de Portugal"
+            FOUND_UNKNOWN -> "português (não diz se é do Brasil)"
+            else -> null
+        }
+        return PageInfo(lang, f?.secondary == true, files)
+    }
+
+    /** Número do episódio no nome do arquivo, se houver. */
+    fun episodeIn(name: String): Int? {
+        for (r in SINGLE) r.find(name)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        return null
+    }
+
     // ---------- episódio no título ----------
 
     private val RANGE = Regex("""(?<![\dA-Za-z])0*(\d{1,4})\s*[-~]\s*0*(\d{1,4})(?![\dpP])""")
