@@ -53,6 +53,17 @@ class Prefs(context: Context) {
 
     fun isFav(id: Int) = id in favorites
 
+    /** Últimos termos buscados na página de busca (mais recente primeiro). */
+    var searchHistory: List<String>
+        get() = (sp.getString("searchHistory", "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("searchHistory", v.joinToString("\n")).apply()
+
+    fun addSearch(term: String) {
+        val t = term.trim()
+        if (t.length < 2) return
+        searchHistory = (listOf(t) + searchHistory.filter { !it.equals(t, ignoreCase = true) }).take(10)
+    }
+
     fun toggleFav(id: Int) {
         favorites = if (isFav(id)) favorites - id else favorites + id
     }

@@ -162,6 +162,22 @@ object Nyaa {
         return out.distinctBy { it.text.lowercase() }.take(4)
     }
 
+    private fun words(s: String) = cleanName(s).lowercase().split(' ', '-', '_').filter { it.length >= 4 }.toSet()
+
+    /**
+     * O lançamento é mesmo deste anime? Quando a busca foi por um nome de uma palavra só
+     * ("Innocence"), o Nyaa traz qualquer título com essa palavra ("…Lose Your Innocence to an
+     * Android"). Nesse caso exige também uma palavra própria dos outros nomes ("Ghost", "Shell").
+     */
+    private fun relevant(title: String, query: String, names: List<String>): Boolean {
+        val q = words(query)
+        if (q.size >= 2) return true
+        val extra = names.flatMap { words(it) }.toSet() - q
+        if (extra.isEmpty()) return true
+        val t = cleanName(title).lowercase()
+        return extra.any { Regex("""(?<![a-z])${Regex.escape(it)}(?![a-z])""").containsMatchIn(t) }
+    }
+
     /** Temporada que o nome indica ("Season 2", "2nd Season", "S2"), ou null. */
     fun seasonFromNames(names: List<String>): Int? = names.firstNotNullOfOrNull { n ->
         SEASON_NAME.find(cleanName(n))?.let { m -> (2..4).firstNotNullOfOrNull { m.groupValues[it].toIntOrNull() } }
@@ -229,6 +245,7 @@ object Nyaa {
             val which = if (queries.size > 1) " (nome ${qi + 1} de ${queries.size})" else ""
             /** Episódio certo (e, no nome-base, a temporada certa)? null = não serve. */
             fun episodeOf(it: Item): Boolean? {
+                if (!relevant(it.title, name, names)) return null
                 if (q.season != null && !hasSeason(it.title, q.season)) return null
                 if (expected != null) statedSeason(it.title)?.let { st -> if (st != expected) return null }
                 return matchEpisode(it.title, episode)
@@ -300,25 +317,28 @@ object Nyaa {
         if (qs.isEmpty()) throw Exception("o anime não tem um nome em letras latinas para buscar")
         val found = LinkedHashMap<String, Result>()
         var lastError: Exception? = null
-        fun add(it: Item, multiOnly: Boolean) {
+        fun add(it: Item, multiOnly: Boolean, query: String) {
             if (it.infoHash in found) return
+            if (!relevant(it.title, query, names)) return
             val f = Lang.PTBR.classify(it.title, false)
             val multi = MULTI.containsMatchIn(it.title)
-            if (multiOnly && f == null && !multi) return
+            // Da categoria em inglês (1_2) entra tudo: é a alternativa quando não há PT-BR.
+            val english = multiOnly
             val note = when {
                 f == FOUND_MAIN -> "PT-BR"
                 f == FOUND_EU -> "português de Portugal"
                 f == FOUND_UNKNOWN -> "português (não diz qual)"
                 multi -> "várias legendas (confira)"
+                english -> "legenda em inglês"
                 else -> "idioma não informado"
             }
             found[it.infoHash] = Result(it.title, it.seeders, it.size, it.infoHash, it.pageUrl,
-                if (f != null) "título" else "", PACK.containsMatchIn(it.title.replace(TAGS, " ")), f?.secondary == true, note)
+                if (f != null || english) "título" else "", PACK.containsMatchIn(it.title.replace(TAGS, " ")), f?.secondary == true, note)
         }
         // Cada consulta é independente: se uma falhar, as outras ainda contam.
         fun step(query: String, cat: String, multiOnly: Boolean) {
             try {
-                rss(query, cat).forEach { add(it, multiOnly) }
+                rss(query, cat).forEach { add(it, multiOnly, query.removeSuffix(" $PTBR_QUERY")) }
             } catch (e: InterruptedException) {
                 throw e
             } catch (e: Exception) {
@@ -330,7 +350,7 @@ object Nyaa {
             progress("Buscando \"${q.text}\" no Nyaa (${i + 1} de ${qs.size})…")
             step("${q.text} $PTBR_QUERY", "1_3", false)
             step(q.text, "1_3", false)
-            progress("Buscando lançamentos com várias legendas de \"${q.text}\"…")
+            progress("Buscando lançamentos em inglês e com várias legendas de \"${q.text}\"…")
             step(q.text, "1_2", true)
         }
         if (found.isEmpty()) lastError?.let { throw it }

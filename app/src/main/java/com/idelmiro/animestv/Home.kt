@@ -695,7 +695,16 @@ internal class SearchView(private val act: MainActivity) {
     }
     private val status = ui.text(15f, MUTED, false, 2)
     private val results = HashMap<Int, AniList.Show>()
-    private val adapter = AnimeAdapter(act.prefs) { a -> results[a.anime.id]?.let { act.openSearchResult(it) } ?: act.onSeasonAnimeClick(a) }
+    private val adapter = AnimeAdapter(act.prefs) { a ->
+        remember()
+        results[a.anime.id]?.let { act.openSearchResult(it) } ?: act.onSeasonAnimeClick(a)
+    }
+    /** Últimos termos buscados: um clique repete a busca, sem digitar com o controle. */
+    private val historyRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val historyScroll = android.widget.HorizontalScrollView(act).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(historyRow)
+    }
     private var job: Job? = null
     private val main = Handler(Looper.getMainLooper())
     private val debounce = Runnable { run(field.text.toString()) }
@@ -706,6 +715,8 @@ internal class SearchView(private val act: MainActivity) {
         top.addView(menu)
         top.addView(field, LinearLayout.LayoutParams(0, ui.dp(52), 1f))
         view.addView(top)
+        view.addView(historyScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(12) })
+        refreshHistory()
         view.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(14); bottomMargin = ui.dp(6) })
         val cols = if (Device.isTv(act)) 6 else 3
         val d = act.resources.displayMetrics.density
@@ -721,7 +732,7 @@ internal class SearchView(private val act: MainActivity) {
         field.setOnEditorActionListener { _, id, ev ->
             if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_DONE ||
                 (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)) {
-                main.removeCallbacks(debounce); run(field.text.toString()); true
+                main.removeCallbacks(debounce); remember(); run(field.text.toString()); true
             } else false
         }
         field.addTextChangedListener(object : android.text.TextWatcher {
@@ -750,6 +761,33 @@ internal class SearchView(private val act: MainActivity) {
             } catch (e: Exception) {
                 status.text = "Não consegui buscar (${e.message ?: e.javaClass.simpleName})."
             }
+        }
+    }
+
+    /** Guarda o termo digitado no histórico (ao buscar pelo teclado ou abrir um resultado). */
+    private fun remember() {
+        act.prefs.addSearch(field.text.toString())
+        refreshHistory()
+    }
+
+    private fun refreshHistory() {
+        historyRow.removeAllViews()
+        val terms = act.prefs.searchHistory
+        historyScroll.visibility = if (terms.isEmpty()) View.GONE else View.VISIBLE
+        if (terms.isEmpty()) return
+        historyRow.addView(ui.text(15f, MUTED, false, 1).apply { text = "Recentes:" },
+            LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(10) })
+        for (t in terms) {
+            val b = ui.pill(t, false).apply {
+                setOnClickListener {
+                    main.removeCallbacks(debounce)
+                    field.setText(t)
+                    field.setSelection(t.length)
+                    main.removeCallbacks(debounce)
+                    run(t)
+                }
+            }
+            historyRow.addView(b, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
         }
     }
 

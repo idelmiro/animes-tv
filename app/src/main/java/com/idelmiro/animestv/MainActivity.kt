@@ -1003,7 +1003,7 @@ class MainActivity : Activity() {
                 prog.dialog.dismiss()
                 if (list.isEmpty()) {
                     dialog().setTitle("Nada no Nyaa")
-                        .setMessage("Não encontrei lançamentos de \"${s.anime.title}\" com legenda em português ou com várias legendas.")
+                        .setMessage("Não encontrei lançamentos de \"${s.anime.title}\" com legenda em português ou em inglês.")
                         .setPositiveButton("OK", null).show()
                     return@launch
                 }
