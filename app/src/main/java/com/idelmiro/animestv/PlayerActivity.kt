@@ -89,7 +89,8 @@ class PlayerActivity : Activity(), MPVLib.EventObserver, MPVLib.LogObserver, Sur
             onStatus = { s -> ui.post { onTorrent(s) } },
             onReady = { url -> ui.post { load(url) } },
             onOversize = { size, count, bytes, answer -> ui.post { askOversize(size, count, bytes, answer) } },
-            dub = dub
+            dub = dub,
+            fileName = intent.getStringExtra(EXTRA_FILE)
         ).also { it.start() }
         updatePanel()
     }
@@ -710,5 +711,7 @@ class PlayerActivity : Activity(), MPVLib.EventObserver, MPVLib.LogObserver, Sur
         const val EXTRA_ANIME_ID = "animeId"
         const val EXTRA_RELEASE = "release"
         const val EXTRA_DUB = "dub"
+        /** Arquivo escolhido dentro do pacote (busca livre). */
+        const val EXTRA_FILE = "file"
     }
 }

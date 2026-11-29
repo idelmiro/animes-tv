@@ -362,7 +362,7 @@ internal class HomeView(private val act: MainActivity) {
             val state = (if (sv.complete) "Baixado · ${Downloads.human(sv.size)}" else "${sv.percent}% baixado") +
                 if (sv.dub) " · dublado" else ""
             landscape(s?.anime?.banner ?: s?.anime?.cover, sv.title.ifBlank { s?.anime?.title ?: sv.release },
-                "Ep. ${sv.episode}$stop", state, if (sv.complete) null else sv.percent, null) { act.savedActions(sv) }
+                (if (sv.episode > 0) "Ep. ${sv.episode}" else sv.file ?: sv.release) + stop, state, if (sv.complete) null else sv.percent, null) { act.savedActions(sv) }
         })
     }
 
@@ -694,7 +694,8 @@ internal class SearchView(private val act: MainActivity) {
         }
     }
     private val status = ui.text(15f, MUTED, false, 2)
-    private val adapter = AnimeAdapter(act.prefs) { act.onSeasonAnimeClick(it) }
+    private val results = HashMap<Int, AniList.Show>()
+    private val adapter = AnimeAdapter(act.prefs) { a -> results[a.anime.id]?.let { act.openSearchResult(it) } ?: act.onSeasonAnimeClick(a) }
     private var job: Job? = null
     private val main = Handler(Looper.getMainLooper())
     private val debounce = Runnable { run(field.text.toString()) }
@@ -741,6 +742,7 @@ internal class SearchView(private val act: MainActivity) {
         job = act.scope.launch {
             try {
                 val list = withContext(Dispatchers.IO) { AniList.search(text) }
+                results.clear(); list.forEach { results[it.anime.id] = it }
                 adapter.items = list.map { it.toAiring() }
                 status.text = if (list.isEmpty()) "Nada encontrado para \"$text\"." else "${list.size} resultado(s) para \"$text\""
             } catch (e: kotlinx.coroutines.CancellationException) {

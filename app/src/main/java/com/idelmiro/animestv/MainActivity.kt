@@ -845,7 +845,7 @@ class MainActivity : Activity() {
             val stop = if (sv.pos > 30) " • parou em ${clock(sv.pos)}" else ""
             val dub = if (sv.dub) " • dublado em inglês" else ""
             val whenTxt = if (sv.lastActivity > 0) " • ${fmt.format(java.util.Date(sv.lastActivity))}" else ""
-            "$name — Ep. ${sv.episode}\n$state$stop$dub • ${Downloads.human(sv.size)}$whenTxt"
+            "$name — ${if (sv.episode > 0) "Ep. ${sv.episode}" else sv.file ?: sv.release}\n$state$stop$dub • ${Downloads.human(sv.size)}$whenTxt"
         }.toTypedArray()
         dialog().setTitle("Baixados e em andamento (${list.size})")
             .setItems(labels) { _, which -> savedActions(list[which]) }
@@ -969,7 +969,116 @@ class MainActivity : Activity() {
             .putExtra(PlayerActivity.EXTRA_ANIME_ID, animeId)
             .putExtra(PlayerActivity.EXTRA_RELEASE, sv.release)
             .putExtra(PlayerActivity.EXTRA_DUB, sv.dub)
+            .putExtra(PlayerActivity.EXTRA_FILE, sv.file)
             .putExtra(PlayerActivity.EXTRA_START, if (sv.pos > 30) sv.pos else 0L))
+    }
+
+    // ---------- busca livre: todos os lançamentos do anime ----------
+
+    /** Resultado da página Buscar: lançamentos no Nyaa (pacotes, OVAs…), episódios, trailer. */
+    internal fun openSearchResult(s: AniList.Show) {
+        val fav = prefs.isFav(s.anime.id)
+        val actions = ArrayList<Pair<String, () -> Unit>>()
+        actions += "▶ Todos os lançamentos no Nyaa (pacotes, OVAs, especiais)" to { browseNyaa(s) }
+        if (s.aired > 0) actions += "Episódios um a um…" to { onSeasonAnimeClick(s.toAiring()) }
+        if (s.anime.trailer != null) actions += "Ver trailer" to { playTrailer(s.anime) }
+        actions += (if (fav) "Remover dos favoritos" else "Adicionar aos favoritos") to {
+            prefs.toggleFav(s.anime.id); home.refreshLocal(); HomeWorker.runNow(this)
+        }
+        val info = listOfNotNull(s.season, s.scoreLabel, if (s.total > 0) "${s.total} episódio(s)" else null).joinToString(" · ")
+        dialog().setTitle(s.anime.title + if (info.isNotBlank()) "\n$info" else "")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    internal fun browseNyaa(s: AniList.Show) {
+        var job: Job? = null
+        val prog = progressDialog(s.anime.title, "Preparando a busca…") { job?.cancel() }
+        job = scope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    Nyaa.browse(listOf(s.anime.title) + s.anime.altTitles) { msg -> ui.post { prog.text.text = msg } }
+                }
+                prog.dialog.dismiss()
+                if (list.isEmpty()) {
+                    dialog().setTitle("Nada no Nyaa")
+                        .setMessage("Não encontrei lançamentos de \"${s.anime.title}\" com legenda em português ou com várias legendas.")
+                        .setPositiveButton("OK", null).show()
+                    return@launch
+                }
+                showReleases(s, list)
+            } catch (e: CancellationException) {
+                prog.dialog.dismiss(); throw e
+            } catch (e: Exception) {
+                prog.dialog.dismiss()
+                toast("Não consegui buscar no Nyaa: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun showReleases(s: AniList.Show, list: List<Nyaa.Result>) {
+        val labels = list.map { r ->
+            val lang = if (r.secondary) "⚠ ${r.note}" else r.note
+            "${r.seeders} seeds • ${r.size} • $lang${if (r.batch) " • pacote" else ""}\n${r.title}"
+        }.toTypedArray()
+        dialog().setTitle("${s.anime.title} — lançamentos (mais seeds primeiro)")
+            .setItems(labels) { _, which -> openRelease(s, list[which]) { showReleases(s, list) } }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Abre a página do lançamento: confere a legenda e lista os arquivos para escolher. */
+    private fun openRelease(s: AniList.Show, r: Nyaa.Result, back: () -> Unit) {
+        var job: Job? = null
+        val prog = progressDialog(s.anime.title, "Abrindo o lançamento e conferindo as legendas…") { job?.cancel() }
+        job = scope.launch {
+            val info = try {
+                withContext(Dispatchers.IO) { Nyaa.pageInfo(r.pageUrl) }
+            } catch (e: CancellationException) {
+                prog.dialog.dismiss(); throw e
+            } catch (e: Exception) {
+                prog.dialog.dismiss()
+                toast("Não consegui abrir a página: ${e.message}")
+                back(); return@launch
+            }
+            prog.dialog.dismiss()
+            val lang = info.language ?: if (r.via == "título") r.note else "não encontrei a legenda em português na página"
+            val files = info.files.sortedWith(compareBy({ Nyaa.episodeIn(it.name) ?: Int.MAX_VALUE }, { it.name.lowercase() }))
+            val msg = "Legenda: $lang\n" +
+                (if (files.isEmpty()) "A página não lista os arquivos; o app escolhe o vídeo maior." else "${files.size} arquivo(s) de vídeo") +
+                " · ${r.size} · ${r.seeders} seeds\n\n${r.title}"
+            val secondary = info.secondary || (info.language == null && r.secondary)
+            val play = { f: Nyaa.TorrentFile? ->
+                val go = { playRelease(s, r, f) }
+                if (secondary) confirmPortugal(r) { go() } else go()
+            }
+            val d = dialog().setTitle(if (files.size > 1) "Pacote com ${files.size} vídeos" else "Lançamento").setMessage(msg)
+            if (files.size > 1) d.setPositiveButton("Escolher o arquivo") { _, _ -> chooseReleaseFile(s, r, files, play) { openRelease(s, r, back) } }
+            else d.setPositiveButton("▶ Assistir") { _, _ -> play(files.firstOrNull()) }
+            d.setNegativeButton("Voltar") { _, _ -> back() }.show()
+        }
+    }
+
+    private fun chooseReleaseFile(s: AniList.Show, r: Nyaa.Result, files: List<Nyaa.TorrentFile>,
+                                  play: (Nyaa.TorrentFile?) -> Unit, back: () -> Unit) {
+        val labels = files.map { "${it.name}\n${it.size}" }.toTypedArray()
+        dialog().setTitle("Qual arquivo assistir?")
+            .setItems(labels) { _, which -> play(files[which]) }
+            .setNegativeButton("Voltar") { _, _ -> back() }
+            .show()
+    }
+
+    private fun playRelease(s: AniList.Show, r: Nyaa.Result, f: Nyaa.TorrentFile?) {
+        val ep = f?.let { Nyaa.episodeIn(it.name) } ?: Nyaa.episodeIn(r.title) ?: 0
+        if (prefs.useAmnis) { openInAmnis(r, ep); return }
+        startActivity(Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_MAGNET, r.magnet)
+            .putExtra(PlayerActivity.EXTRA_TITLE, s.anime.title)
+            .putExtra(PlayerActivity.EXTRA_EPISODE, ep)
+            .putExtra(PlayerActivity.EXTRA_ANIME_ID, s.anime.id)
+            .putExtra(PlayerActivity.EXTRA_RELEASE, f?.name ?: r.title)
+            .putExtra(PlayerActivity.EXTRA_FILE, f?.name))
     }
 
     internal fun searchNyaaNow(a: Airing, episode: Int, lang: Nyaa.Lang = Nyaa.Lang.PTBR) {

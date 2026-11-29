@@ -248,7 +248,10 @@ object Downloads {
     }
 
     /** Guarda de qual anime/episódio é o download, para achar depois sem buscar no Nyaa. */
-    fun writeInfo(dir: File, animeId: Int, title: String, episode: Int, release: String, size: Long, magnet: String, dub: Boolean) =
+    fun writeInfo(dir: File, animeId: Int, title: String, episode: Int, release: String, size: Long, magnet: String, dub: Boolean,
+                  file: String? = null) =
+        if (file != null) updateInfo(dir, "animeId" to animeId, "title" to title, "episode" to episode,
+            "release" to release, "size" to size, "magnet" to magnet, "dub" to dub, "file" to file) else
         updateInfo(dir, "animeId" to animeId, "title" to title, "episode" to episode,
             "release" to release, "size" to size, "magnet" to magnet, "dub" to dub)
 
@@ -272,6 +275,8 @@ object Downloads {
         val dub: Boolean = false,
         /** Nome do anime. */
         val title: String = "",
+        /** Arquivo escolhido dentro de um pacote (busca livre), se houver. */
+        val file: String? = null,
         /** Última vez que foi baixado ou assistido (ms). */
         val lastActivity: Long = 0L
     ) {
@@ -293,7 +298,7 @@ object Downloads {
                 Saved(d, v, o.getInt("animeId"), o.getInt("episode"), o.optString("release", v?.name ?: ""),
                     o.optLong("size", v?.length() ?: 0L), magnet, o.optLong("pos", 0L),
                     if (v != null) 100 else o.optInt("percent", 0), o.optBoolean("dub", false),
-                    o.optString("title", ""), lastActivity(d))
+                    o.optString("title", ""), o.optString("file", "").ifBlank { null }, lastActivity(d))
             } catch (_: Throwable) { null }
         }
     }
@@ -360,6 +365,8 @@ class TorrentStream(
     private val onOversize: (size: Long, savedCount: Int, savedBytes: Long, answer: (Boolean) -> Unit) -> Unit,
     /** Versão dublada em inglês (fica anotado no download). */
     private val dub: Boolean = false,
+    /** Arquivo escolhido dentro do pacote (busca livre); null = escolhe pelo episódio. */
+    private val fileName: String? = null,
 ) {
     enum class Phase { METADATA, SPACE, CONNECTING, DOWNLOADING, COMPLETE, ERROR }
 
@@ -568,7 +575,7 @@ class TorrentStream(
             Downloads.inUse.add(d.absolutePath)
             val fs = ti.files()
             d.mkdirs()
-            Downloads.writeInfo(d, animeId, animeTitle, episode, release, fileSize, magnet, dub)
+            Downloads.writeInfo(d, animeId, animeTitle, episode, release, fileSize, magnet, dub, fileName)
             val meta = Downloads.metaFile(d)
             if (meta.length() == 0L) Downloads.writeAtomic(meta, data)
             val resume = Downloads.resumeFile(d).takeIf { it.length() > 0 }
@@ -704,6 +711,9 @@ class TorrentStream(
     private fun chooseFile(ti: TorrentInfo): Int {
         val fs = ti.files()
         val all = (0 until fs.numFiles()).toList()
+        fileName?.let { want ->
+            all.firstOrNull { fs.fileName(it) == want || fs.filePath(it).replace('\\', '/').endsWith("/$want") }?.let { return it }
+        }
         val videos = all.filter { fs.fileName(it).substringAfterLast('.').lowercase() in VIDEO_EXT }
         val match = videos.filter { Nyaa.matchEpisode(fs.fileName(it), episode) == false }
         return match.ifEmpty { videos }.ifEmpty { all }.maxBy { fs.fileSize(it) }
