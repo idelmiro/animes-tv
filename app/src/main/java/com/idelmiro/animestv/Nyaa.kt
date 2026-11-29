@@ -83,7 +83,9 @@ object Nyaa {
         val short: String
     ) {
         PTBR("1_3", PTBR_QUERY, "com legenda PT-BR", "PT-BR"),
-        EN_DUB("1_2", DUB_QUERY, "dublado em inglês", "Dublado");
+        EN_DUB("1_2", DUB_QUERY, "dublado em inglês", "Dublado"),
+        /** Categoria "English-translated" (1_2): tudo ali já vem legendado em inglês. */
+        EN_SUB("1_2", "", "com legenda em inglês", "Legenda EN");
 
         internal fun classify(text: String, page: Boolean): Found? = when (this) {
             PTBR -> when {
@@ -93,6 +95,7 @@ object Nyaa {
                 else -> null
             }
             EN_DUB -> if ((if (page) DUB_DESC else DUB).containsMatchIn(text)) FOUND_MAIN else null
+            EN_SUB -> FOUND_MAIN
         }
     }
 
@@ -131,6 +134,16 @@ object Nyaa {
      */
     private fun queries(names: List<String>): List<Query> {
         val clean = names.map { cleanName(it) }.filter { it.length >= 3 && isLatin(it) }.distinct()
+        // O Nyaa exige todas as palavras no título; nomes longos com subtítulo
+        // ("Rurouni Kenshin: Meiji Kenkaku Romantan - Ishinshishi e no Requiem") quase nunca
+        // aparecem inteiros. Versões encurtadas: sem o trecho depois do último " - " e
+        // depois do primeiro ":".
+        val short = names.filter { isLatin(it) }.flatMap { n ->
+            listOfNotNull(
+                n.lastIndexOf(" - ").takeIf { it > 0 }?.let { n.substring(0, it) },
+                n.indexOf(':').takeIf { it > 0 }?.let { n.substring(0, it) }
+            )
+        }.map { cleanName(it) }.filter { it.length >= 4 && it.lowercase() !in clean.map { c -> c.lowercase() } }
         val out = ArrayList<Query>()
         clean.firstOrNull()?.let { out += Query(it, null) }
         for (n in clean) {
@@ -142,8 +155,11 @@ object Nyaa {
                 break
             }
         }
+        // Um nome encurtado logo depois do principal; os outros só no fim.
+        short.firstOrNull()?.let { out += Query(it, null) }
         clean.drop(1).forEach { out += Query(it, null) }
-        return out.distinctBy { it.text.lowercase() }.take(3)
+        short.drop(1).forEach { out += Query(it, null) }
+        return out.distinctBy { it.text.lowercase() }.take(4)
     }
 
     /** Temporada que o nome indica ("Season 2", "2nd Season", "S2"), ou null. */
@@ -187,7 +203,7 @@ object Nyaa {
             val other = found.size - main
             val sb = StringBuilder()
             sb.append(if (main == 0) "Nenhum lançamento ${lang.label} confirmado ainda." else "$main lançamento(s) ${lang.label} encontrado(s).")
-            if (other > 0) sb.append("\n$other em português de Portugal (ou sem dizer qual), como opção secundária.")
+            if (other > 0 && lang == Lang.PTBR) sb.append("\n$other em português de Portugal (ou sem dizer qual), como opção secundária.")
             progress("$step\n\n$sb")
         }
 
@@ -220,7 +236,7 @@ object Nyaa {
             try {
                 // 1) Com os termos do idioma na busca: o título já diz o idioma.
                 status("Buscando \"$name\" ${lang.label} no Nyaa$which…")
-                for (it in rss("$name ${lang.query}", lang.category)) {
+                if (lang.query.isNotEmpty()) for (it in rss("$name ${lang.query}", lang.category)) {
                     if (isMain(it)) continue
                     val batch = episodeOf(it) ?: continue
                     keep(it, batch, lang.classify(it.title, false), "título")
@@ -280,7 +296,7 @@ object Nyaa {
      * confirmado. Mais seeds primeiro.
      */
     fun browse(names: List<String>, progress: (String) -> Unit = {}): List<Result> {
-        val qs = queries(names).take(2)
+        val qs = queries(names).take(3)
         if (qs.isEmpty()) throw Exception("o anime não tem um nome em letras latinas para buscar")
         val found = LinkedHashMap<String, Result>()
         var lastError: Exception? = null

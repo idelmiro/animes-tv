@@ -1084,7 +1084,8 @@ class MainActivity : Activity() {
     internal fun searchNyaaNow(a: Airing, episode: Int, lang: Nyaa.Lang = Nyaa.Lang.PTBR) {
         var job: Job? = null
         val dubbed = lang == Nyaa.Lang.EN_DUB
-        val heading = "${a.anime.title} — Ep. $episode" + if (dubbed) " (dublado em inglês)" else ""
+        val english = lang != Nyaa.Lang.PTBR
+        val heading = "${a.anime.title} — Ep. $episode" + if (english) " (${lang.label})" else ""
         val prog = progressDialog(heading, "Preparando a busca…") { job?.cancel() }
         job = scope.launch {
             try {
@@ -1094,14 +1095,14 @@ class MainActivity : Activity() {
                 }
                 prog.dialog.dismiss()
                 if (results.isEmpty()) {
-                    val b = if (!dubbed) dialog().setTitle("Sem legenda PT-BR")
+                    val b = if (!english) dialog().setTitle("Sem legenda PT-BR")
                         .setMessage("Não encontrei o episódio $episode de \"${a.anime.title}\" com legenda em português. " +
                             "As legendas dependem dos fansubs e podem demorar; tente de novo mais tarde.\n\n" +
-                            "Se quiser, posso procurar o mesmo episódio dublado em inglês.")
-                        .setPositiveButton("Buscar dublado em inglês") { _, _ -> searchNyaaNow(a, episode, Nyaa.Lang.EN_DUB) }
-                    else dialog().setTitle("Sem versão dublada")
-                        .setMessage("Também não encontrei o episódio $episode de \"${a.anime.title}\" dublado em inglês. " +
-                            "Nem todo anime ganha dublagem, e ela costuma sair semanas depois do episódio original.")
+                            "Se quiser, posso procurar o mesmo episódio com legenda em inglês.")
+                        .setPositiveButton("Buscar com legenda em inglês") { _, _ -> searchNyaaNow(a, episode, Nyaa.Lang.EN_SUB) }
+                    else dialog().setTitle("Sem legenda em inglês")
+                        .setMessage("Também não encontrei o episódio $episode de \"${a.anime.title}\" ${lang.label}. " +
+                            "Pode ser que ainda não tenha saído; tente de novo mais tarde.")
                         .setPositiveButton("OK", null)
                     if (a.episode > 1) b.setNegativeButton("Outro episódio") { _, _ -> chooseEarlierEpisode(a) }
                     a.anime.streams.firstOrNull()?.let { st ->
@@ -1128,13 +1129,13 @@ class MainActivity : Activity() {
                         .putExtra(PlayerActivity.EXTRA_RELEASE, r.title)
                         .putExtra(PlayerActivity.EXTRA_DUB, dubbed))
                 }
-                val b = dialog().setTitle(if (onlySecondary) "$heading — sem PT-BR, só português de Portugal" else heading)
+                val b = dialog().setTitle(if (onlySecondary && !english) "$heading — sem PT-BR, só português de Portugal" else heading)
                     .setItems(labels) { _, which ->
                         val r = shown[which]
                         if (r.secondary) confirmPortugal(r) { play(r) } else play(r)
                     }
                     .setNegativeButton("Fechar", null)
-                if (onlySecondary && !dubbed) b.setNeutralButton("Buscar dublado em inglês") { _, _ -> searchNyaaNow(a, episode, Nyaa.Lang.EN_DUB) }
+                if (onlySecondary && !english) b.setNeutralButton("Buscar com legenda em inglês") { _, _ -> searchNyaaNow(a, episode, Nyaa.Lang.EN_SUB) }
                 b.show()
             } catch (e: CancellationException) {
                 prog.dialog.dismiss()

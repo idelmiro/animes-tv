@@ -365,7 +365,7 @@ class PlayerActivity : Activity(), MPVLib.EventObserver, MPVLib.LogObserver, Sur
             MPVLib.setOptionString("subs-fallback-forced", "yes")
             PlayerLog.add("mpv: versão dublada em inglês")
         } else {
-            MPVLib.setOptionString("slang", "pt-BR,pt,por,pob")
+            MPVLib.setOptionString("slang", "pt-BR,pt,por,pob,en,eng")
             MPVLib.setOptionString("alang", "ja,jpn")
         }
         MPVLib.setOptionString("keep-open", "yes")
