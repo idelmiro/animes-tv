@@ -1012,7 +1012,7 @@ class MainActivity : Activity() {
                 prog.dialog.dismiss(); throw e
             } catch (e: Exception) {
                 prog.dialog.dismiss()
-                toast("Não consegui buscar no Nyaa: ${e.message ?: e.javaClass.simpleName}")
+                dialog().setTitle("Não consegui buscar no Nyaa").setMessage(e.message ?: e.javaClass.simpleName).setPositiveButton("Tentar de novo") { _, _ -> browseNyaa(s) }.setNegativeButton("Voltar", null).show()
             }
         }
     }

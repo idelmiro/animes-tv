@@ -299,15 +299,10 @@ object Nyaa {
             found[it.infoHash] = Result(it.title, it.seeders, it.size, it.infoHash, it.pageUrl,
                 if (f != null) "título" else "", PACK.containsMatchIn(it.title.replace(TAGS, " ")), f?.secondary == true, note)
         }
-        for ((i, q) in qs.withIndex()) {
+        // Cada consulta é independente: se uma falhar, as outras ainda contam.
+        fun step(query: String, cat: String, multiOnly: Boolean) {
             try {
-                progress("Buscando \"${q.text}\" no Nyaa (${i + 1} de ${qs.size})…")
-                rss("${q.text} $PTBR_QUERY", "1_3").forEach { add(it, false) }
-                Thread.sleep(PAUSE_MS)
-                rss(q.text, "1_3").forEach { add(it, false) }
-                Thread.sleep(PAUSE_MS)
-                progress("Buscando lançamentos com várias legendas de \"${q.text}\"…")
-                rss(q.text, "1_2").forEach { add(it, true) }
+                rss(query, cat).forEach { add(it, multiOnly) }
             } catch (e: InterruptedException) {
                 throw e
             } catch (e: Exception) {
@@ -315,7 +310,14 @@ object Nyaa {
             }
             Thread.sleep(PAUSE_MS)
         }
-        if (found.isEmpty() && lastError != null) throw lastError
+        for ((i, q) in qs.withIndex()) {
+            progress("Buscando \"${q.text}\" no Nyaa (${i + 1} de ${qs.size})…")
+            step("${q.text} $PTBR_QUERY", "1_3", false)
+            step(q.text, "1_3", false)
+            progress("Buscando lançamentos com várias legendas de \"${q.text}\"…")
+            step(q.text, "1_2", true)
+        }
+        if (found.isEmpty()) lastError?.let { throw it }
         return found.values.sortedByDescending { it.seeders }.take(50)
     }
 
@@ -416,7 +418,20 @@ object Nyaa {
         return unescape(v).trim().takeIf { it.isNotEmpty() }
     }
 
+    /** O Nyaa às vezes recusa a conexão por alguns segundos: tenta de novo antes de desistir. */
     private fun get(url: String): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return getOnce(url)
+            } catch (e: java.io.IOException) {
+                if (++attempt >= 4) throw Exception("o Nyaa não respondeu depois de $attempt tentativas (o site pode estar instável, tente de novo daqui a pouco)", e)
+                Thread.sleep(2000L * attempt)
+            }
+        }
+    }
+
+    private fun getOnce(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15000
