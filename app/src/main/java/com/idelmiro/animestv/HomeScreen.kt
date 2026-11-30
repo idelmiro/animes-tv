@@ -166,6 +166,7 @@ class HomeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     override suspend fun doWork(): Result {
         val prefs = Prefs(applicationContext)
+        AniList.initCache(applicationContext)
         return try {
             val nowSec = System.currentTimeMillis() / 1000
             val off = prefs.offsetMinutes * 60L

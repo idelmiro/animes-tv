@@ -155,6 +155,29 @@ class Prefs(context: Context) {
 object AniList {
     private const val ENDPOINT = "https://graphql.anilist.co"
 
+    /**
+     * Cópia das últimas respostas da AniList no aparelho. Se a AniList falhar (fora do ar,
+     * erro 5xx, sem internet), o app usa a última resposta guardada da mesma consulta.
+     */
+    @Volatile private var cacheDir: java.io.File? = null
+    /** Chamado quando uma resposta guardada é usada no lugar da AniList (com a data dela). */
+    @Volatile var onStale: ((savedAt: Long, error: String) -> Unit)? = null
+    private const val CACHE_DAYS = 60L
+
+    fun initCache(ctx: Context) {
+        if (cacheDir != null) return
+        val dir = java.io.File(ctx.filesDir, "anilist").apply { mkdirs() }
+        val old = System.currentTimeMillis() - CACHE_DAYS * 86_400_000L
+        dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+        cacheDir = dir
+    }
+
+    private fun cacheFile(body: String): java.io.File? = cacheDir?.let { dir ->
+        val hash = java.security.MessageDigest.getInstance("SHA-1").digest(body.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        java.io.File(dir, "$hash.json")
+    }
+
     // '#' é trocado por '$' (evita conflito com os templates do Kotlin).
     private val QUERY = """
         query (#page: Int, #start: Int, #end: Int) {
@@ -482,6 +505,31 @@ object AniList {
     }
 
     private fun post(body: String): JSONObject {
+        val file = cacheFile(body)
+        val json = try {
+            postNetwork(body)
+        } catch (e: java.io.InterruptedIOException) {
+            if (Thread.currentThread().isInterrupted) throw e
+            return fromCache(file, e) ?: throw e
+        } catch (e: Exception) {
+            return fromCache(file, e) ?: throw e
+        }
+        try { file?.writeText(json.toString()) } catch (_: Exception) {}
+        return json
+    }
+
+    private fun fromCache(file: java.io.File?, e: Exception): JSONObject? {
+        if (file == null || !file.exists()) return null
+        return try {
+            JSONObject(file.readText()).also {
+                onStale?.invoke(file.lastModified(), e.message ?: e.javaClass.simpleName)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun postNetwork(body: String): JSONObject {
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"

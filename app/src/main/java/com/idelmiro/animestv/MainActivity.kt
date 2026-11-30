@@ -105,6 +105,17 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        AniList.initCache(this)
+        AniList.onStale = { savedAt, error ->
+            ui.post {
+                val now = System.currentTimeMillis()
+                if (now - lastStaleNotice > 60_000) {
+                    lastStaleNotice = now
+                    val quando = java.text.SimpleDateFormat("dd/MM 'às' HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(savedAt))
+                    toast("A AniList não respondeu ($error). Mostrando os dados guardados de $quando. Aperte Atualizar mais tarde.")
+                }
+            }
+        }
         // Tela inicial, busca e menu lateral ficam por cima da semana/temporadas.
         val oldRoot = findViewById<View>(R.id.root)
         (oldRoot.parent as ViewGroup).removeView(oldRoot)
@@ -1419,6 +1430,8 @@ class MainActivity : Activity() {
     }
 
     internal fun dialog() = TvDialog(this)
+
+    private var lastStaleNotice = 0L
 
     internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 }
