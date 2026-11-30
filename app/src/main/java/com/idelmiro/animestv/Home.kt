@@ -140,7 +140,9 @@ internal class HomeView(private val act: MainActivity) {
     private val rowContinue = Row("Continuar assistindo")
     private val rowFav = Row("Meus favoritos")
     private val rowWeek = Row("Esta semana")
+    private val rowRecs = Row("Recomendados para você")
     private val rowTop = Row("Top 10 da temporada")
+    private val rowAllTime = Row("Top 10 de todos os tempos")
     private val rowNext = Row("Chegando na próxima temporada")
     private val rowPast = Row("Temporadas anteriores")
 
@@ -177,7 +179,7 @@ internal class HomeView(private val act: MainActivity) {
         buildHero()
         // A primeira linha sobe por cima do fim do destaque (como na Apple TV).
         content.addView(rowContinue.section, LinearLayout.LayoutParams(-1, -2).apply { topMargin = -ui.dp(150) })
-        for (r in listOf(rowFav, rowWeek, rowTop, rowNext, rowPast)) content.addView(r.section, LinearLayout.LayoutParams(-1, -2))
+        for (r in listOf(rowFav, rowWeek, rowRecs, rowTop, rowAllTime, rowNext, rowPast)) content.addView(r.section, LinearLayout.LayoutParams(-1, -2))
         content.addView(View(act), LinearLayout.LayoutParams(1, ui.dp(40)))
     }
 
@@ -228,7 +230,7 @@ internal class HomeView(private val act: MainActivity) {
 
     /** Linha e posição do item em foco (null se não estiver numa linha). */
     private fun locate(v: View): Pair<Row, Int>? {
-        val rows = listOf(rowContinue, rowFav, rowWeek, rowTop, rowNext, rowPast)
+        val rows = listOf(rowContinue, rowFav, rowWeek, rowRecs, rowTop, rowAllTime, rowNext, rowPast)
         var child: View = v
         var p = v.parent
         while (p is ViewGroup) {
@@ -335,7 +337,30 @@ internal class HomeView(private val act: MainActivity) {
         refreshLocal()
         loadWeek()
         loadSeasons()
+        loadAllTime()
+        loadRecommendations()
         buildPast()
+    }
+
+    /** Recomendações a partir dos favoritos e do que foi assistido (sem repetir esses). */
+    private fun loadRecommendations() = launch {
+        val favs = act.prefs.favorites
+        val watched = Downloads.saved(act).sortedByDescending { it.lastActivity }.map { it.animeId }.filter { it > 0 }
+        val seeds = (favs + watched).distinct()
+        if (seeds.isEmpty()) return@launch
+        val recs = net { AniList.fetchRecommendations(seeds, favs + watched) }
+        recs.forEach { shows[it.show.anime.id] = it.show }
+        rowRecs.set(recs.map { r ->
+            poster(r.show.anime.cover, r.show.anime.title, "porque você curtiu ${r.because}", r.show.scoreLabel, null) { act.openShow(r.show) }
+        })
+    }
+
+    private fun loadAllTime() = launch {
+        val top = net { AniList.fetchAllTimeTop(10) }
+        top.forEach { shows[it.anime.id] = it }
+        rowAllTime.set(top.mapIndexed { i, s ->
+            poster(s.anime.cover, s.anime.title, listOfNotNull(s.scoreLabel, s.season).joinToString(" · "), null, i + 1) { act.openShow(s) }
+        })
     }
 
     fun stop() { main.removeCallbacks(rotate) }

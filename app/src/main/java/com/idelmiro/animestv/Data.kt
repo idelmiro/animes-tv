@@ -392,6 +392,55 @@ object AniList {
     """.replace('#', '$'), JSONObject().put("n", n)))
 
     /** Vários animes de uma vez, pelo código do AniList. */
+    /** Os mais bem avaliados de todos os tempos no AniList (nota média). */
+    fun fetchAllTimeTop(n: Int = 10): List<Show> = shows(page("""
+        query (#n: Int) { Page(page: 1, perPage: #n) {
+          media(type: ANIME, isAdult: false, sort: SCORE_DESC) { $MEDIA_FIELDS }
+        } }
+    """.replace('#', '$'), JSONObject().put("n", n)))
+
+    /** Uma recomendação: o anime e de qual dos seus animes ela veio. */
+    class Recommendation(val show: Show, val because: String)
+
+    /**
+     * Recomendações dos usuários do AniList para os animes de [ids] (favoritos, assistidos).
+     * Soma os votos de cada anime recomendado por mais de um dos seus; tira os que já estão
+     * em [exclude]. Uma consulta só.
+     */
+    fun fetchRecommendations(ids: Collection<Int>, exclude: Set<Int>, n: Int = 15): List<Recommendation> {
+        if (ids.isEmpty()) return emptyList()
+        val arr = page("""
+            query (#ids: [Int]) { Page(page: 1, perPage: 25) {
+              media(id_in: #ids, type: ANIME) {
+                id title { romaji english }
+                recommendations(sort: RATING_DESC, perPage: 8) {
+                  nodes { rating mediaRecommendation { $MEDIA_FIELDS } }
+                }
+              }
+            } }
+        """.replace('#', '$'), JSONObject().put("ids", JSONArray(ids.distinct().take(25))))
+        class Acc(val show: Show, var score: Int, var best: Int, var because: String)
+        val acc = LinkedHashMap<Int, Acc>()
+        for (i in 0 until arr.length()) {
+            val src = arr.getJSONObject(i)
+            val srcTitle = src.optJSONObject("title")?.let { it.str("romaji") ?: it.str("english") } ?: continue
+            val nodes = src.optJSONObject("recommendations")?.optJSONArray("nodes") ?: continue
+            for (j in 0 until nodes.length()) {
+                val node = nodes.getJSONObject(j)
+                val rating = node.optInt("rating", 0)
+                val m = node.optJSONObject("mediaRecommendation") ?: continue
+                if (rating <= 0 || m.optBoolean("isAdult")) continue
+                val show = parseShow(m) ?: continue
+                val id = show.anime.id
+                if (id in exclude || id in ids) continue
+                val a = acc.getOrPut(id) { Acc(show, 0, 0, srcTitle) }
+                a.score += rating
+                if (rating > a.best) { a.best = rating; a.because = srcTitle }
+            }
+        }
+        return acc.values.sortedByDescending { it.score }.take(n).map { Recommendation(it.show, it.because) }
+    }
+
     fun fetchByIds(ids: Collection<Int>): List<Show> {
         if (ids.isEmpty()) return emptyList()
         val out = ArrayList<Show>()
